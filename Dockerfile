@@ -4,11 +4,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       espeak-ng ffmpeg && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+# CPU-only torch FIRST. The default wheel drags in ~2.5GB of CUDA libraries
+# that can never run here - no GPU in a Railway cron container.
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Bake the model and voices into the image so a run never depends on
-# HuggingFace being reachable. ~330MB, downloaded once at build.
+# spacy loads every registered plugin at startup, and this one breaks against
+# current torch (@torch.jit.script no longer exists). Kokoro only needs spaCy
+# for part-of-speech tagging, so remove it.
+RUN pip uninstall -y spacy-curated-transformers curated-transformers
+
+# Bake model and voices so a run never depends on HuggingFace being reachable.
 RUN python -c "\
 from kokoro import KPipeline; \
 p = KPipeline(lang_code='a'); \
