@@ -1,16 +1,15 @@
-import os, sys, time, io, subprocess
-import numpy as np, soundfile as sf
+import os, sys, io, time, json, subprocess
+import numpy as np, soundfile as sf, psycopg
 from kokoro import KPipeline
 
 VOICE = os.environ.get("TTS_VOICE", "am_michael")
 SAMPLE_RATE = 24000
-
+LOOKBACK_DAYS = int(os.environ.get("TTS_LOOKBACK_DAYS", "3"))
 
 _pipeline = None
 
 
 def get_pipeline():
-    """Load once. Model init is a fixed ~20s cost, not per-render."""
     global _pipeline
     if _pipeline is None:
         _pipeline = KPipeline(lang_code="a")
@@ -18,9 +17,7 @@ def get_pipeline():
 
 
 def synthesize(text, voice=VOICE):
-    """Text -> mp3 bytes. Returns (mp3_bytes, duration_seconds)."""
-    pipeline = get_pipeline()
-    chunks = [audio for _, _, audio in pipeline(text, voice=voice)]
+    chunks = [audio for _, _, audio in get_pipeline()(text, voice=voice)]
     if not chunks:
         raise RuntimeError("kokoro produced no audio")
     full = np.concatenate(chunks)
@@ -29,7 +26,6 @@ def synthesize(text, voice=VOICE):
     sf.write(wav, full, SAMPLE_RATE, format="WAV")
     wav.seek(0)
 
-    # 64kbps mono is plenty for speech and keeps a 3-minute brief near 1.4MB
     proc = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error",
          "-f", "wav", "-i", "pipe:0",
@@ -40,25 +36,60 @@ def synthesize(text, voice=VOICE):
     return proc.stdout, len(full) / SAMPLE_RATE
 
 
-if __name__ == "__main__":
-    # Stage 1: prove the container renders. Stage 2 adds the database.
-    text = os.environ.get("TTS_TEST_TEXT") or open("sample.txt").read() if os.path.exists("sample.txt") else os.environ.get("TTS_TEST_TEXT") or (
-        "This is VERABRIEF, checking that speech synthesis runs correctly "
-        "inside the container. The Department of Justice confirmed a breach, "
-        "though the artificial intelligence attribution rests on press "
-        "characterization rather than published forensics.")
+PENDING = """
+    SELECT id, content
+    FROM briefs
+    WHERE audio IS NULL
+      AND date >= CURRENT_DATE - %s
+      AND content IS NOT NULL
+    ORDER BY date DESC
+"""
 
-    t_load = time.time()
-    get_pipeline()
-    load_secs = time.time() - t_load
 
-    t0 = time.time()
-    mp3, secs = synthesize(text)
-    elapsed = time.time() - t0
+def main():
+    dsn = os.environ.get("DATABASE_URL")
+    if not dsn:
+        sys.exit("DATABASE_URL not set")
 
-    print(f"load:     {load_secs:.1f}s (one time)")
-    print(f"voice:    {VOICE}")
-    print(f"audio:    {secs:.1f}s")
-    print(f"render:   {elapsed:.1f}s  ({secs/elapsed:.1f}x realtime)")
-    print(f"mp3:      {len(mp3)/1024:.0f} KB")
+    stats = {"considered": 0, "rendered": 0, "skipped": 0, "errors": 0}
+    t_start = time.time()
+
+    with psycopg.connect(dsn) as conn:
+        rows = conn.execute(PENDING, (LOOKBACK_DAYS,)).fetchall()
+        print(f"{len(rows)} brief(s) without audio in the last {LOOKBACK_DAYS} days")
+
+        for brief_id, content in rows:
+            stats["considered"] += 1
+            try:
+                script = (json.loads(content) or {}).get("audio_script")
+            except Exception:
+                script = None
+
+            if not script or not script.strip():
+                print(f"  brief {brief_id}: no audio_script, skipping")
+                stats["skipped"] += 1
+                continue
+
+            try:
+                t0 = time.time()
+                mp3, secs = synthesize(script)
+                conn.execute(
+                    """UPDATE briefs
+                       SET audio = %s, audio_seconds = %s,
+                           audio_voice = %s, audio_generated_at = NOW()
+                       WHERE id = %s""",
+                    (mp3, int(secs), VOICE, brief_id))
+                conn.commit()
+                print(f"  brief {brief_id}: {secs:.0f}s audio, "
+                      f"{len(mp3)/1024:.0f}KB, {time.time()-t0:.0f}s render")
+                stats["rendered"] += 1
+            except Exception as e:
+                print(f"  brief {brief_id}: FAILED {type(e).__name__}: {e}")
+                stats["errors"] += 1
+
+    print(f"done in {time.time()-t_start:.0f}s: {stats}")
     sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

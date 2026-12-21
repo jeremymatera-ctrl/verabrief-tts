@@ -24,5 +24,5 @@ p = KPipeline(lang_code='a'); \
 [p.load_voice(v) for v in ['af_heart', 'am_michael']]; \
 print('model and voices baked')"
 
-COPY render.py sample.txt ./
+COPY render.py .
 CMD ["python", "render.py"]
