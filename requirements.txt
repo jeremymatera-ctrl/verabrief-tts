@@ -1,0 +1,5 @@
+kokoro==0.9.4
+soundfile==0.12.1
+numpy==2.2.1
+psycopg[binary]==3.2.3
+boto3==1.35.76
