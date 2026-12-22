@@ -28,4 +28,6 @@ p = KPipeline(lang_code='a'); \
 print('model and voices baked')"
 
 COPY render.py .
-CMD ["python", "render.py"]
+# -u: unbuffered stdout. Without it every print is held until the process
+# exits, so a run in progress shows nothing and a hung run is undiagnosable.
+CMD ["python", "-u", "render.py"]
