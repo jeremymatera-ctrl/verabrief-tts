@@ -3,6 +3,13 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       espeak-ng ffmpeg && rm -rf /var/lib/apt/lists/*
 
+# Torch spawns one thread per visible host core, but the container is
+# throttled to far fewer, so the threads thrash instead of working.
+# Measured: 2.0x realtime on the first build, under 0.25x now, 10.5x on
+# a laptop. Cap them.
+ENV OMP_NUM_THREADS=2
+ENV MKL_NUM_THREADS=2
+
 WORKDIR /app
 
 # CPU-only torch FIRST. The default wheel drags in ~2.5GB of CUDA libraries

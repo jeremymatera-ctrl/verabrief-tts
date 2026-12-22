@@ -4,6 +4,7 @@
 # Newer torch builds don't expose torch.jit.script, which kills every render.
 # We never use curated-transformers, so pass-through stand-ins are safe.
 import torch
+torch.set_num_threads(2)
 import torch.jit as _tjit
 print("torch", torch.__version__, flush=True)
 for _n in ("script", "script_method", "export", "unused", "ignore"):
