@@ -7,7 +7,10 @@ WORKDIR /app
 
 # CPU-only torch FIRST. The default wheel drags in ~2.5GB of CUDA libraries
 # that can never run here - no GPU in a Railway cron container.
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+# Pinned: torch 2.16 removed the TorchScript frontend (torch.jit.script et al).
+# Kokoro's G2P stack still decorates with it, so an unpinned torch breaks
+# every render the first time a rebuild picks up a newer wheel.
+RUN pip install --no-cache-dir "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

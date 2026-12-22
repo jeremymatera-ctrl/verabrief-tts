@@ -1,3 +1,17 @@
+# --- TORCHSCRIPT SHIM (must precede any kokoro/spacy import) ---
+# spacy-curated-transformers decorates functions with @torch.jit.script at import
+# time, and spaCy imports it via entry points when KPipeline builds its G2P stack.
+# Newer torch builds don't expose torch.jit.script, which kills every render.
+# We never use curated-transformers, so pass-through stand-ins are safe.
+import torch
+import torch.jit as _tjit
+print("torch", torch.__version__, flush=True)
+for _n in ("script", "script_method", "export", "unused", "ignore"):
+    if not hasattr(_tjit, _n):
+        setattr(_tjit, _n, lambda f=None, *a, **k: f)
+del _tjit
+# --- END SHIM ---
+
 import os, sys, io, time, json, subprocess
 import numpy as np, soundfile as sf, psycopg
 from kokoro import KPipeline
