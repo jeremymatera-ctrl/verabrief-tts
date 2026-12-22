@@ -43,7 +43,7 @@ def synthesize(text, voice=VOICE):
     proc = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error",
          "-f", "wav", "-i", "pipe:0",
-         "-codec:a", "libmp3lame", "-b:a", "64k", "-ac", "1",
+         "-codec:a", "libmp3lame", "-b:a", "96k", "-ac", "1",
          "-f", "mp3", "pipe:1"],
         input=wav.read(), capture_output=True, check=True)
 
