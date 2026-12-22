@@ -34,6 +34,7 @@ p = KPipeline(lang_code='a'); \
 [p.load_voice(v) for v in ['af_heart', 'am_michael']]; \
 print('model and voices baked')"
 
+COPY intro.wav outro.wav ./
 COPY render.py .
 # -u: unbuffered stdout. Without it every print is held until the process
 # exits, so a run in progress shows nothing and a hung run is undiagnosable.

@@ -31,11 +31,70 @@ def get_pipeline():
     return _pipeline
 
 
+GAP_SECONDS = 0.4
+_bookends = None
+
+
+def _speech_rms(a):
+    """RMS over the loud part only, so leading silence does not drag it down."""
+    m = np.abs(a)
+    peak = m.max()
+    if peak <= 0:
+        return 1e-6
+    loud = m[m > peak * 0.05]
+    return float(np.sqrt((loud ** 2).mean())) if loud.size else 1e-6
+
+
+def _match_level(clip, target_rms):
+    """Scale a recording to sit at the same loudness as the synthesized voice."""
+    scaled = clip * (target_rms / _speech_rms(clip))
+    peak = float(np.max(np.abs(scaled)))
+    if peak > 0.97:
+        scaled = scaled * (0.97 / peak)
+    return scaled.astype(np.float32)
+
+
+def get_bookends():
+    """Jeremy's recorded intro and outro. Absent files are not an error -
+    the episode just ships without them."""
+    global _bookends
+    if _bookends is None:
+        here = os.path.dirname(os.path.abspath(__file__))
+
+        def load(name):
+            path = os.path.join(here, name)
+            if not os.path.exists(path):
+                print(f"no {name}, skipping bookend", flush=True)
+                return None
+            a, sr = sf.read(path, dtype="float32")
+            if a.ndim > 1:
+                a = a.mean(axis=1)
+            if sr != SAMPLE_RATE:
+                print(f"WARNING: {name} is {sr} Hz, expected {SAMPLE_RATE} - skipping", flush=True)
+                return None
+            return a
+
+        _bookends = (load("intro.wav"), load("outro.wav"))
+    return _bookends
+
+
 def synthesize(text, voice=VOICE):
     chunks = [audio for _, _, audio in get_pipeline()(text, voice=voice)]
     if not chunks:
         raise RuntimeError("kokoro produced no audio")
-    full = np.concatenate(chunks)
+    full = np.asarray(np.concatenate(chunks), dtype=np.float32)
+
+    intro, outro = get_bookends()
+    if intro is not None or outro is not None:
+        target = _speech_rms(full)
+        gap = np.zeros(int(SAMPLE_RATE * GAP_SECONDS), dtype=np.float32)
+        parts = []
+        if intro is not None:
+            parts += [_match_level(intro, target), gap]
+        parts.append(full)
+        if outro is not None:
+            parts += [gap, _match_level(outro, target)]
+        full = np.concatenate(parts)
 
     wav = io.BytesIO()
     sf.write(wav, full, SAMPLE_RATE, format="WAV")
