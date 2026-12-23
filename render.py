@@ -14,6 +14,7 @@ del _tjit
 # --- END SHIM ---
 
 import os, sys, io, time, json, subprocess
+import json
 import numpy as np, soundfile as sf, psycopg
 from kokoro import KPipeline
 
@@ -161,8 +162,22 @@ def main():
                 print(f"  brief {brief_id}: FAILED {type(e).__name__}: {e}")
                 stats["errors"] += 1
 
-    print(f"done in {time.time()-t_start:.0f}s: {stats}")
-    sys.exit(0)
+    duration_ms = int((time.time() - t_start) * 1000)
+    ok = stats["errors"] == 0
+
+    try:
+        with psycopg.connect(dsn) as jr:
+            jr.execute(
+                "INSERT INTO job_runs (job, stats, duration_ms, ok, created_at, updated_at) "
+                "VALUES (%s, %s, %s, %s, NOW(), NOW())",
+                ("render_audio", json.dumps(stats), duration_ms, ok))
+            jr.commit()
+        print("  job_run recorded", flush=True)
+    except Exception as e:
+        print(f"  job_run insert FAILED {type(e).__name__}: {e}", flush=True)
+
+    print(f"done in {time.time()-t_start:.0f}s: {stats}", flush=True)
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
