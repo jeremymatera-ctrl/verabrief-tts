@@ -18,7 +18,7 @@ import json
 import numpy as np, soundfile as sf, psycopg
 from kokoro import KPipeline
 
-VOICE = os.environ.get("TTS_VOICE", "am_michael")
+VOICE = os.environ.get("TTS_VOICE", "af_heart")
 SAMPLE_RATE = 24000
 LOOKBACK_DAYS = int(os.environ.get("TTS_LOOKBACK_DAYS", "3"))
 
