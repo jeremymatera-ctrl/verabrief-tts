@@ -79,7 +79,24 @@ def get_bookends():
     return _bookends
 
 
+# The voice reads VERABRIEF as an unknown token and mangles it. Spell it the way
+# it sounds, for the voice only - the published script keeps the real spelling.
+# Longest forms first: the domain has to be caught before the bare word is.
+LEXICON = [
+    ("verabrief.com", "Vera Brief dot com"),
+    ("VERABRIEF",     "Vera Brief"),
+    ("VeraBrief",     "Vera Brief"),
+    ("Verabrief",     "Vera Brief"),
+    ("verabrief",     "Vera Brief"),
+]
+
+def apply_lexicon(text):
+    for written, spoken in LEXICON:
+        text = text.replace(written, spoken)
+    return text
+
 def synthesize(text, voice=VOICE):
+    text = apply_lexicon(text)
     chunks = [audio for _, _, audio in get_pipeline()(text, voice=voice)]
     if not chunks:
         raise RuntimeError("kokoro produced no audio")
